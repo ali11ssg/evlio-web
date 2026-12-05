@@ -15,8 +15,8 @@
       ph: 'اكتب هنا…', chooseModel: 'اختر موديل', settings: 'الإعدادات',
       provider: 'المزوّد', key: 'المفتاح', model: 'الموديل', save: 'حفظ',
       saved: 'تم الحفظ', errKey: 'أضف مفتاحك الأول من الإعدادات ⚙',
-      errModel: 'اكتب اسم الموديل في الإعدادات', errNet: 'مشكلة اتصال',
-      copy: 'نسخ', copied: 'تم النسخ', stop: 'إيقاف'
+      errKeyBind: 'أعد إدخال المفتاح لهذا المزوّد', errModel: 'اكتب اسم الموديل في الإعدادات',
+      errNet: 'مشكلة اتصال', copy: 'نسخ', copied: 'تم النسخ', stop: 'إيقاف'
     },
     en: {
       ready: 'Ready', noKey: 'Add your key in Settings', thinking: 'Thinking…',
@@ -24,8 +24,8 @@
       ph: 'Message Evlio…', chooseModel: 'Choose model', settings: 'Settings',
       provider: 'Provider', key: 'API key', model: 'Model', save: 'Save',
       saved: 'Saved', errKey: 'Add your API key in Settings first ⚙',
-      errModel: 'Set a model name in Settings', errNet: 'Connection problem',
-      copy: 'Copy', copied: 'Copied', stop: 'Stop'
+      errKeyBind: 'Re-enter your key for this provider', errModel: 'Set a model name in Settings',
+      errNet: 'Connection problem', copy: 'Copy', copied: 'Copied', stop: 'Stop'
     }
   };
 
@@ -39,14 +39,31 @@
     baseWrap: $('#baseWrap')
   };
 
+  const CFG_STORE = 'evlio.cfg';
+
+  // The API key is never written to storage: it lives in memory for this tab only.
+  function loadCfg() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(CFG_STORE) || 'null'); } catch (_) {}
+    if (saved && Object.prototype.hasOwnProperty.call(saved, 'apiKey')) {
+      delete saved.apiKey;
+      try { localStorage.setItem(CFG_STORE, JSON.stringify(saved)); } catch (_) {}
+    }
+    const base = (saved && saved.provider) ? saved : {
+      provider: 'openrouter', baseUrl: PRESETS.openrouter.base, model: '', temp: 0.7
+    };
+    return { provider: base.provider, baseUrl: base.baseUrl || PRESETS[base.provider].base || '',
+             model: base.model || '', temp: base.temp ?? 0.7, apiKey: '' };
+  }
+
   let lang = localStorage.getItem('evlio.lang') || 'ar';
-  let cfg = JSON.parse(localStorage.getItem('evlio.cfg') || 'null') || {
-    provider: 'openrouter', baseUrl: PRESETS.openrouter.base, apiKey: '', model: '', temp: 0.7
-  };
+  let cfg = loadCfg();
+  let keyFor = null;              // provider|baseUrl the in-memory key belongs to
   let messages = [];
   let busy = false, controller = null;
 
   const t = k => (T[lang][k] || k);
+  const binding = c => c.provider + '|' + c.baseUrl;
 
   function applyLang() {
     document.documentElement.lang = lang;
@@ -69,38 +86,97 @@
     toast._t = setTimeout(() => (el.toast.hidden = true), ms);
   }
 
-  // ---------- markdown ----------
-  function esc(s) {
-    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // ---------- markdown, built with DOM nodes (no HTML injection) ----------
+  const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g;
+
+  function renderInline(text, parent) {
+    let i = 0, m;
+    INLINE.lastIndex = 0;
+    while ((m = INLINE.exec(text))) {
+      if (m.index > i) parent.appendChild(document.createTextNode(text.slice(i, m.index)));
+      if (m[1] !== undefined) {
+        const c = document.createElement('code'); c.textContent = m[1]; parent.appendChild(c);
+      } else if (m[2] !== undefined) {
+        const s = document.createElement('strong'); s.textContent = m[2]; parent.appendChild(s);
+      } else if (m[3] !== undefined) {
+        const e = document.createElement('em'); e.textContent = m[3]; parent.appendChild(e);
+      } else if (m[4] !== undefined) {
+        let safe = null;
+        try {
+          const u = new URL(m[5]);
+          if (u.protocol === 'http:' || u.protocol === 'https:') safe = u.href;
+        } catch (_) {}
+        if (safe) {
+          const a = document.createElement('a');
+          a.href = safe; a.target = '_blank'; a.rel = 'noopener noreferrer';
+          a.textContent = m[4];
+          parent.appendChild(a);
+        } else {
+          parent.appendChild(document.createTextNode(m[0]));
+        }
+      }
+      i = INLINE.lastIndex;
+    }
+    if (i < text.length) parent.appendChild(document.createTextNode(text.slice(i)));
   }
-  function inline(s) {
-    return s
-      .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|\s)\*([^*\n]+)\*/g, '$1<em>$2</em>')
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+  function renderBlocks(text, container) {
+    const lines = text.split('\n');
+    let list = null, para = [];
+    const flushPara = () => {
+      if (!para.length) return;
+      const p = document.createElement('p');
+      para.forEach((ln, idx) => {
+        if (idx) p.appendChild(document.createElement('br'));
+        renderInline(ln, p);
+      });
+      container.appendChild(p);
+      para = [];
+    };
+    const flushList = () => { if (list) { container.appendChild(list); list = null; } };
+    for (const raw of lines) {
+      const line = raw.replace(/\s+$/, '');
+      if (!line.trim()) { flushPara(); flushList(); continue; }
+      let m;
+      if ((m = line.match(/^###\s+(.*)$/))) {
+        flushPara(); flushList();
+        const h = document.createElement('h3'); renderInline(m[1], h); container.appendChild(h);
+        continue;
+      }
+      if ((m = line.match(/^[-*]\s+(.*)$/))) {
+        flushPara();
+        if (!list) list = document.createElement('ul');
+        const li = document.createElement('li'); renderInline(m[1], li); list.appendChild(li);
+        continue;
+      }
+      flushList(); para.push(line);
+    }
+    flushPara(); flushList();
   }
-  function md(src) {
+
+  function renderMarkdown(src, container, streaming) {
+    container.textContent = '';
     const parts = String(src).split(/```/);
-    let out = '';
     parts.forEach((chunk, i) => {
       if (i % 2 === 1) {
         const nl = chunk.indexOf('\n');
-        const code = nl === -1 ? chunk : chunk.slice(nl + 1);
-        out += `<pre><button class="copycode">${t('copy')}</button><code>${esc(code.replace(/\n$/, ''))}</code></pre>`;
+        const code = (nl === -1 ? chunk : chunk.slice(nl + 1)).replace(/\n$/, '');
+        const pre = document.createElement('pre');
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'copycode'; btn.textContent = t('copy');
+        const codeEl = document.createElement('code');
+        codeEl.textContent = code;
+        btn.addEventListener('click', () => {
+          navigator.clipboard.writeText(codeEl.textContent).then(() => toast(t('copied'), 1400));
+        });
+        pre.appendChild(btn); pre.appendChild(codeEl); container.appendChild(pre);
       } else {
-        let html = esc(chunk);
-        html = html.replace(/^### (.*)$/gm, '<h3>$1</h3>');
-        html = html.replace(/^[-*] (.*)$/gm, '<li>$1</li>');
-        html = html.replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g, '<ul>$1</ul>');
-        html = html.split(/\n{2,}/).map(p => {
-          if (/^<(h3|ul|pre)/.test(p.trim())) return p;
-          return p.trim() ? `<p>${inline(p).replace(/\n/g, '<br>')}</p>` : '';
-        }).join('');
-        out += html;
+        renderBlocks(chunk, container);
       }
     });
-    return out;
+    if (streaming) {
+      const caret = document.createElement('span'); caret.className = 'caret'; container.appendChild(caret);
+    }
   }
 
   // ---------- rendering ----------
@@ -108,11 +184,9 @@
     el.empty.style.display = 'none';
     const wrap = document.createElement('div');
     wrap.className = 'msg ' + (role === 'user' ? 'user' : 'ai');
-    if (role === 'ai') {
-      wrap.innerHTML = `<div class="avatar">◆</div><div class="body"><div class="prose"></div></div>`;
-    } else {
-      wrap.innerHTML = `<div class="body"></div>`;
-    }
+    wrap.innerHTML = role === 'ai'
+      ? '<div class="avatar">◆</div><div class="body"><div class="prose"></div></div>'
+      : '<div class="body"></div>';
     el.msgs.appendChild(wrap);
     const body = wrap.querySelector('.body');
     if (role === 'user') body.textContent = text;
@@ -122,13 +196,7 @@
 
   function setProse(node, text, streaming) {
     const p = node.querySelector('.prose') || node;
-    p.innerHTML = md(text) + (streaming ? '<span class="caret"></span>' : '');
-    p.querySelectorAll('.copycode').forEach(b => {
-      b.onclick = () => {
-        const code = b.parentElement.querySelector('code').textContent;
-        navigator.clipboard.writeText(code).then(() => toast(t('copied'), 1400));
-      };
-    });
+    renderMarkdown(text, p, streaming);
   }
 
   function scroll() { el.chat.scrollTop = el.chat.scrollHeight; }
@@ -158,13 +226,19 @@
 
   $('#fetchModels').onclick = async () => {
     const base = (el.baseUrl.value || PRESETS[el.provider.value].base).replace(/\/+$/, '');
+    const key = el.apiKey.value.trim();
     try {
-      const r = await fetch(base + '/models', { headers: el.apiKey.value ? { Authorization: 'Bearer ' + el.apiKey.value.trim() } : {} });
+      const r = await fetch(base + '/models', { headers: key ? { Authorization: 'Bearer ' + key } : {} });
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
       const ids = (j.data || j.models || []).map(m => m.id || m.name).filter(Boolean).sort();
       const dl = $('#modelList');
-      dl.innerHTML = ids.map(i => `<option value="${i}">`).join('');
+      dl.textContent = '';
+      ids.forEach(id => {
+        const o = document.createElement('option');
+        o.value = id;
+        dl.appendChild(o);
+      });
       if (ids.length) { el.model.value = ids[0]; toast(ids.length + ' models', 1800); }
       else toast('0', 1500);
     } catch (e) { toast('⚠️ ' + e.message); }
@@ -175,18 +249,31 @@
     el.baseWrap.style.display = el.provider.value === 'custom' ? '' : 'none';
     el.baseUrl.value = p.base;
     if (!el.model.value) el.model.value = p.model;
+    // A key is only good for the provider and endpoint it was entered for.
+    el.apiKey.value = '';
+    cfg.apiKey = '';
+    keyFor = null;
   };
 
   $('#saveBtn').onclick = () => {
+    const provider = el.provider.value;
+    const baseUrl = (el.baseUrl.value || PRESETS[provider].base).replace(/\/+$/, '');
+    const key = el.apiKey.value.trim();
     cfg = {
-      provider: el.provider.value,
-      baseUrl: (el.baseUrl.value || PRESETS[el.provider.value].base).replace(/\/+$/, ''),
-      apiKey: el.apiKey.value.trim(),
-      model: el.model.value.trim() || PRESETS[el.provider.value].model,
+      provider,
+      baseUrl,
+      apiKey: key,
+      model: el.model.value.trim() || PRESETS[provider].model,
       temp: parseFloat(el.temp.value) || 0.7
     };
-    localStorage.setItem('evlio.cfg', JSON.stringify(cfg));
-    el.modelName.textContent = cfg.model;
+    keyFor = key ? provider + '|' + baseUrl : null;
+    // Only non-secret settings are persisted.
+    try {
+      localStorage.setItem(CFG_STORE, JSON.stringify({
+        provider: cfg.provider, baseUrl: cfg.baseUrl, model: cfg.model, temp: cfg.temp
+      }));
+    } catch (_) {}
+    el.modelName.textContent = cfg.model || t('chooseModel');
     el.status.textContent = cfg.apiKey ? t('ready') : t('noKey');
     closeSheet();
     toast(t('saved'), 1600);
@@ -229,6 +316,10 @@
     const text = el.input.value.trim();
     if (!text || busy) return;
     if (!cfg.apiKey) { toast(t('errKey')); openSheet(); return; }
+    if (keyFor !== binding(cfg)) {
+      cfg.apiKey = ''; keyFor = null;
+      toast(t('errKeyBind')); openSheet(); return;
+    }
     if (!cfg.model) { toast(t('errModel')); openSheet(); return; }
 
     el.input.value = ''; autoSize();
