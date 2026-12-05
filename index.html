@@ -51,7 +51,7 @@
     <div class="composerrow">
       <button class="modelchip" id="modelChip"><span id="modelName">اختر موديل</span></button>
       <button class="send" id="sendBtn" aria-label="Send">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M2.5 11.6 20.4 3.2c.7-.3 1.4.4 1.1 1.1l-8.4 17.9c-.3.7-1.3.7-1.6 0l-2.4-6.2-6.2-2.4c-.7-.3-.7-1.3 0-1.6z" fill="currentColor"/></svg>
       </button>
     </div>
   </div>
@@ -85,7 +85,11 @@
     </label>
     <label class="field">
       <span>الموديل</span>
-      <input id="model" type="text" placeholder="openai/gpt-5.6-mini" autocomplete="off" spellcheck="false">
+      <div class="rowin">
+        <input id="model" type="text" list="modelList" placeholder="openai/gpt-5.6-mini" autocomplete="off" spellcheck="false">
+        <button type="button" class="ghostbtn" id="fetchModels" title="Fetch models">⟳</button>
+      </div>
+      <datalist id="modelList"></datalist>
     </label>
     <label class="field">
       <span>Temperature</span>
