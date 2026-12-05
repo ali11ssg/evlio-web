@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Evlio</title>
+<meta name="theme-color" content="#07080B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="orb orb-a"></div>
+<div class="orb orb-b"></div>
+<div class="orb orb-c"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true"></div>
+    <div class="brandtext">
+      <div class="name">Evlio</div>
+      <div class="sub" id="statusLine">جاهز</div>
+    </div>
+  </div>
+  <div class="topactions">
+    <button class="iconbtn" id="langBtn" title="Language">AR</button>
+    <button class="iconbtn" id="newBtn" title="New chat">＋</button>
+    <button class="iconbtn" id="setBtn" title="Settings">⚙</button>
+  </div>
+</header>
+
+<main id="chat" class="chat">
+  <section id="empty" class="empty">
+    <div class="hellowrap">
+      <div class="hello" id="helloTitle">إيش نشتغل عليه؟</div>
+      <div class="hellosub" id="helloSub">اكتب طلبك، أو اختار من تحت.</div>
+    </div>
+    <div class="chips" id="chips">
+      <button class="chip" data-p="اكتب لي دالة بايثون تقرأ CSV وترتبه">دالة بايثون</button>
+      <button class="chip" data-p="فسّر لي الفرق بين WebSocket وSSE بمثال">شرح تقني</button>
+      <button class="chip" data-p="راجع الكود ده وقوللي المشاكل فيه">مراجعة كود</button>
+    </div>
+  </section>
+  <div id="msgs" class="msgs"></div>
+</main>
+
+<footer class="composer">
+  <div class="composerbox">
+    <textarea id="input" rows="1" placeholder="اكتب هنا…" autocomplete="off"></textarea>
+    <div class="composerrow">
+      <button class="modelchip" id="modelChip"><span id="modelName">اختر موديل</span></button>
+      <button class="send" id="sendBtn" aria-label="Send">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+</footer>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="sheetbg" data-close></div>
+  <div class="sheetpanel">
+    <div class="sheethead">
+      <h2>الإعدادات</h2>
+      <button class="iconbtn" data-close>✕</button>
+    </div>
+    <label class="field">
+      <span>المزوّد</span>
+      <select id="provider">
+        <option value="openrouter">OpenRouter</option>
+        <option value="openai">OpenAI</option>
+        <option value="groq">Groq</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="gemini">Gemini (OpenAI-compat)</option>
+        <option value="custom">مخصّص</option>
+      </select>
+    </label>
+    <label class="field" id="baseWrap">
+      <span>Base URL</span>
+      <input id="baseUrl" type="url" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>المفتاح</span>
+      <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>الموديل</span>
+      <input id="model" type="text" placeholder="openai/gpt-5.6-mini" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Temperature</span>
+      <input id="temp" type="number" min="0" max="2" step="0.1" value="0.7">
+    </label>
+    <div class="sheetfoot">
+      <button class="primary" id="saveBtn">حفظ</button>
+      <div class="hint">المفتاح بيتخزّن في متصفحك بس، ومش بيتبعت لأي حد غير المزوّد.</div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
