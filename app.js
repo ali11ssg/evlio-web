@@ -1,10 +1,10 @@
 (() => {
   const PRESETS = {
-    openrouter: { base: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
-    openai:     { base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-    groq:       { base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-    deepseek:   { base: 'https://api.deepseek.com', model: 'deepseek-chat' },
-    gemini:     { base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+    openrouter: { base: 'https://openrouter.ai/api/v1', model: '' },
+    openai:     { base: 'https://api.openai.com/v1', model: '' },
+    groq:       { base: 'https://api.groq.com/openai/v1', model: '' },
+    deepseek:   { base: 'https://api.deepseek.com', model: '' },
+    gemini:     { base: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '' },
     custom:     { base: '', model: '' }
   };
 
@@ -155,6 +155,20 @@
   $('#setBtn').onclick = openSheet;
   $('#modelChip').onclick = openSheet;
   el.sheet.addEventListener('click', e => { if (e.target.dataset.close !== undefined) closeSheet(); });
+
+  $('#fetchModels').onclick = async () => {
+    const base = (el.baseUrl.value || PRESETS[el.provider.value].base).replace(/\/+$/, '');
+    try {
+      const r = await fetch(base + '/models', { headers: el.apiKey.value ? { Authorization: 'Bearer ' + el.apiKey.value.trim() } : {} });
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json();
+      const ids = (j.data || j.models || []).map(m => m.id || m.name).filter(Boolean).sort();
+      const dl = $('#modelList');
+      dl.innerHTML = ids.map(i => `<option value="${i}">`).join('');
+      if (ids.length) { el.model.value = ids[0]; toast(ids.length + ' models', 1800); }
+      else toast('0', 1500);
+    } catch (e) { toast('⚠️ ' + e.message); }
+  };
 
   el.provider.onchange = () => {
     const p = PRESETS[el.provider.value];
