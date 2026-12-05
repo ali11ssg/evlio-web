@@ -307,4 +307,5 @@
 
   applyLang();
   autoSize();
+  if (location.hash === '#settings') openSheet();
 })();
